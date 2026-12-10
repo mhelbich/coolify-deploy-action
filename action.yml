@@ -20,6 +20,10 @@ inputs:
     description: Newline-separated KEY=value pairs to set on the resource before deploying. Each variable must already exist on the resource.
     required: false
     default: ""
+  pull-request-id:
+    description: Deploy the preview of this pull request instead of the main deployment (Coolify preview deployments)
+    required: false
+    default: ""
   wait:
     description: Wait for the deployment to finish and fail the step if it does not succeed
     required: false
@@ -49,6 +53,7 @@ runs:
         INPUT_TOKEN: ${{ inputs.token }}
         INPUT_UUID: ${{ inputs.uuid }}
         INPUT_ENV: ${{ inputs.env }}
+        INPUT_PULL_REQUEST_ID: ${{ inputs.pull-request-id }}
         INPUT_WAIT: ${{ inputs.wait }}
         INPUT_TIMEOUT: ${{ inputs.timeout }}
         INPUT_POLL_INTERVAL: ${{ inputs.poll-interval }}

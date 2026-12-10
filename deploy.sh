@@ -15,6 +15,7 @@ url="${INPUT_URL:-}"
 token="${INPUT_TOKEN:-}"
 uuid="${INPUT_UUID:-}"
 env_lines="${INPUT_ENV:-}"
+pull_request_id="${INPUT_PULL_REQUEST_ID:-}"
 wait="${INPUT_WAIT:-true}"
 timeout="${INPUT_TIMEOUT:-600}"
 poll_interval="${INPUT_POLL_INTERVAL:-10}"
@@ -25,6 +26,7 @@ echo "::add-mask::$token"
 [[ "$url" =~ ^https?://[^/]+ ]] || fail "Input 'url' must include the scheme, e.g. https://coolify.example.com (got '$url')"
 url="${url%/}"
 [[ "$uuid" =~ ^[A-Za-z0-9_-]+$ ]] || fail "Input 'uuid' must be a Coolify resource UUID (got '$uuid')"
+[[ -z "$pull_request_id" || "$pull_request_id" =~ ^[1-9][0-9]*$ ]] || fail "Input 'pull-request-id' must be a pull request number (got '$pull_request_id')"
 [[ "$wait" == "true" || "$wait" == "false" ]] || fail "Input 'wait' must be 'true' or 'false' (got '$wait')"
 [[ "$timeout" =~ ^[0-9]+$ ]] || fail "Input 'timeout' must be a number of seconds (got '$timeout')"
 [[ "$poll_interval" =~ ^[1-9][0-9]*$ ]] || fail "Input 'poll-interval' must be a positive number of seconds (got '$poll_interval')"
@@ -69,7 +71,12 @@ done <<<"$env_lines"
 
 # ── 2. Trigger the deployment ───────────────────────────────────────────────
 
-status="$(api POST "/deploy?uuid=$uuid")"
+deploy_path="/deploy?uuid=$uuid"
+if [[ -n "$pull_request_id" ]]; then
+  deploy_path+="&pull_request_id=$pull_request_id"
+  echo "Deploying the preview of pull request #$pull_request_id"
+fi
+status="$(api POST "$deploy_path")"
 is_success "$status" || fail "Triggering the deployment failed (HTTP $status): $(cat "$response_file")"
 
 # Response shape: {"deployments":[{"message":…,"resource_uuid":…,"deployment_uuid":…}]}
@@ -111,7 +118,7 @@ while true; do
     continue
   fi
 
-  # Statuses: queued, in_progress, finished, failed, cancelled-by-user
+  # Statuses: queued, in_progress, finished, failed, cancelled-by-user, skipped
   deploy_status="$(jq -r '.status // "unknown"' "$response_file" 2>/dev/null || echo unknown)"
   echo "[$(($(date +%s) - started))s] Status: $deploy_status"
 
@@ -124,6 +131,12 @@ while true; do
     failed | cancelled-by-user)
       summary "$deploy_status"
       fail "Deployment $deployment_uuid ended with status '$deploy_status'. See the deployment logs in Coolify."
+      ;;
+    skipped)
+      # Coolify skips a deployment without running it and stores the reason as its message
+      summary "skipped"
+      reason="$(jq -r '.commit_message // empty' "$response_file" 2>/dev/null || true)"
+      fail "Deployment $deployment_uuid was skipped by Coolify${reason:+: $reason}"
       ;;
     queued | in_progress) ;;
     *) echo "::warning::Unknown deployment status '$deploy_status', still waiting" ;;
