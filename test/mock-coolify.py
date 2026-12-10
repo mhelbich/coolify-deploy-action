@@ -7,12 +7,14 @@ Scenarios:
   success      deployment goes queued -> in_progress -> finished
   failed       ... -> failed
   cancelled    ... -> cancelled-by-user
+  skipped      ... -> skipped (with a reason in commit_message)
   missing-env  PATCH .../envs returns 404 (variable not defined on the resource)
   stuck        deployment stays in_progress forever (for timeout tests)
 
 Requests must carry "Authorization: Bearer test-token", otherwise 401.
 Every received env PATCH body is appended as one JSON line to env-patches.jsonl
-in the working directory, so tests can assert on it.
+in the working directory, so tests can assert on it. Every deploy request's query
+string is appended to deploy-requests.txt the same way.
 """
 
 import json
@@ -28,7 +30,8 @@ port = int(sys.argv[1])
 scenario = sys.argv[2]
 polls = 0
 
-TERMINAL = {"success": "finished", "failed": "failed", "cancelled": "cancelled-by-user"}
+TERMINAL = {"success": "finished", "failed": "failed", "cancelled": "cancelled-by-user", "skipped": "skipped"}
+SKIP_REASON = "Pull request deployments are disabled for this application."
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -64,6 +67,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         parsed = urlparse(self.path)
         if parsed.path == "/api/v1/deploy":
+            with open("deploy-requests.txt", "a") as f:
+                f.write(parsed.query + "\n")
             if parse_qs(parsed.query).get("uuid") != [APP_UUID]:
                 return self.send(404, {"message": "Resource not found."})
             return self.send(200, {
@@ -91,7 +96,10 @@ class Handler(BaseHTTPRequestHandler):
                 status = "in_progress"
             else:
                 status = TERMINAL.get(scenario, "finished")
-            return self.send(200, {"deployment_uuid": DEPLOYMENT_UUID, "status": status})
+            payload = {"deployment_uuid": DEPLOYMENT_UUID, "status": status}
+            if status == "skipped":
+                payload["commit_message"] = SKIP_REASON
+            return self.send(200, payload)
         self.send(404, {"message": "Not found."})
 
     def log_message(self, fmt, *args):
