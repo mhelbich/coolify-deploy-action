@@ -36,6 +36,9 @@ run_case() {
   if [[ "$expected_exit" == 0 ]]; then
     grep -qx "deployment-uuid=dep456" "$dir/output" || ok=false
   fi
+  if [[ -n "${EXPECT_DEPLOY_QUERY:-}" ]]; then
+    [[ "$(cat "$dir/deploy-requests.txt" 2>/dev/null)" == "$EXPECT_DEPLOY_QUERY" ]] || ok=false
+  fi
   if [[ -n "${EXPECT_PATCHES:-}" ]]; then
     [[ "$(cat "$dir/env-patches.jsonl" 2>/dev/null)" == "$EXPECT_PATCHES" ]] || ok=false
   fi
@@ -53,11 +56,17 @@ run_case() {
 run_case "success" success 0 "Deployment finished"
 run_case "failed deployment" failed 1 "ended with status 'failed'"
 run_case "cancelled deployment" cancelled 1 "ended with status 'cancelled-by-user'"
+run_case "skipped deployment" skipped 1 "was skipped by Coolify: Pull request deployments are disabled"
 run_case "timeout" stuck 1 "Timed out after 3s" INPUT_TIMEOUT=3
 run_case "wait=false skips polling" failed 0 "Deployment UUID: dep456" INPUT_WAIT=false
 run_case "wrong token" success 1 "Triggering the deployment failed \(HTTP 401\)" INPUT_TOKEN=wrong
 run_case "unknown resource" success 1 "HTTP 404" INPUT_UUID=nope
 run_case "url without scheme" success 1 "must include the scheme" INPUT_URL=coolify.example.com
+run_case "invalid pull request id" success 1 "must be a pull request number" INPUT_PULL_REQUEST_ID=abc
+EXPECT_DEPLOY_QUERY="uuid=app123" \
+  run_case "no pull request id: main deployment" success 0 "Deployment finished"
+EXPECT_DEPLOY_QUERY="uuid=app123&pull_request_id=42" \
+  run_case "pull request id: preview deployment" success 0 "preview of pull request #42" INPUT_PULL_REQUEST_ID=42
 run_case "invalid env line" success 1 "expected KEY=value" INPUT_ENV="IMAGE_TAG"
 run_case "missing env variable" missing-env 1 "Setting IMAGE_TAG failed \(HTTP 404\)" INPUT_ENV="IMAGE_TAG=v1.0.0"
 

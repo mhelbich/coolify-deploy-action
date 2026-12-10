@@ -20,20 +20,32 @@ Plain bash, `curl` and `jq`. No build step, no Node runtime.
       IMAGE_TAG=${{ github.ref_name }}
 ```
 
+For Coolify preview deployments, pass the pull request number:
+
+```yaml
+- uses: mhelbich/coolify-deploy-action@v2
+  with:
+    url: ${{ vars.COOLIFY_URL }}
+    token: ${{ secrets.COOLIFY_TOKEN }}
+    uuid: ${{ vars.COOLIFY_APP_UUID }}
+    pull-request-id: ${{ github.event.pull_request.number }}
+```
+
 Only the token is a secret. The URL and the resource UUID are not sensitive, and keeping them in
 repository **variables** keeps them readable in logs.
 
 ## Inputs
 
-| Input           | Required | Default | Description                                                                                 |
-| --------------- | -------- | ------- | ------------------------------------------------------------------------------------------- |
-| `url`           | yes      |         | Coolify base URL including scheme, e.g. `https://coolify.example.com`                       |
-| `token`         | yes      |         | Coolify API token                                                                           |
-| `uuid`          | yes      |         | UUID of the Coolify resource                                                                |
-| `env`           | no       | `""`    | Newline-separated `KEY=value` pairs set before deploying. Each variable must already exist. |
-| `wait`          | no       | `true`  | Wait for the deployment to finish. `false` returns right after triggering                   |
-| `timeout`       | no       | `600`   | Seconds to wait before failing                                                              |
-| `poll-interval` | no       | `10`    | Seconds between status checks                                                               |
+| Input             | Required | Default | Description                                                                                 |
+| ----------------- | -------- | ------- | ------------------------------------------------------------------------------------------- |
+| `url`             | yes      |         | Coolify base URL including scheme, e.g. `https://coolify.example.com`                       |
+| `token`           | yes      |         | Coolify API token                                                                           |
+| `uuid`            | yes      |         | UUID of the Coolify resource                                                                |
+| `env`             | no       | `""`    | Newline-separated `KEY=value` pairs set before deploying. Each variable must already exist. |
+| `pull-request-id` | no       | `""`    | Deploy the preview for this pull request number instead of the main deployment              |
+| `wait`            | no       | `true`  | Wait for the deployment to finish. `false` returns right after triggering                   |
+| `timeout`         | no       | `600`   | Seconds to wait before failing                                                              |
+| `poll-interval`   | no       | `10`    | Seconds between status checks                                                               |
 
 ## Outputs
 
@@ -54,10 +66,11 @@ repository **variables** keeps them readable in logs.
 | Step                | Request                                                             |
 | ------------------- | ------------------------------------------------------------------- |
 | Set each `env` pair | `PATCH /api/v1/applications/{uuid}/envs` with `{"key","value"}`     |
-| Trigger             | `POST /api/v1/deploy?uuid={uuid}` → `deployments[0].deployment_uuid` |
+| Trigger             | `POST /api/v1/deploy?uuid={uuid}[&pull_request_id={n}]` → `deployments[0].deployment_uuid` |
 | Wait                | `GET /api/v1/deployments/{deployment_uuid}` until a final status    |
 
-Final statuses: `finished` succeeds; `failed` and `cancelled-by-user` fail the step. `queued` and
+Final statuses: `finished` succeeds; `failed`, `cancelled-by-user` and `skipped` fail the step
+(for `skipped`, Coolify's reason is printed). `queued` and
 `in_progress` keep waiting. A failed status request is logged as a warning and retried until the
 timeout. The result is written to the job summary.
 
@@ -69,7 +82,8 @@ response body in the log.
 - `env` only works for Coolify **Applications** (including git-backed Docker Compose
   applications): it uses the applications API. Triggering and waiting work for any resource UUID
   that `/api/v1/deploy` accepts.
-- Variables are updated, not created (see Coolify setup).
+- Variables are updated, not created (see Coolify setup). With `pull-request-id`, `env` still
+  updates the resource's regular variables, not its preview variables.
 - Tested against a self-hosted Coolify v4 (beta) instance. The API calls used are listed in the
   table above; if a Coolify release changes them, this action needs an update.
 
